@@ -1,0 +1,771 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ====================
+// USER MANAGEMENT
+// ====================
+
+model User {
+  id           Int      @id @default(autoincrement())
+  email        String   @unique
+  password     String
+  firstName    String   @map("first_name")
+  lastName     String   @map("last_name")
+  phoneNumber  String?  @map("phone_number")
+  role         UserRole @default(COMPETITOR)
+  isActive     Boolean  @default(true) @map("is_active")
+  emailVerified Boolean @default(false) @map("email_verified")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  managedTournaments Tournament[] @relation("TournamentOrganizer")
+  operatedMatches    Match[]      @relation("MatchOperator")
+  competitors        Competitor[]
+  notifications      Notification[]
+  
+  // Judge Control System Relations
+  annulledConsensus  JudgeConsensus[] @relation(fields: [], references: [])
+  awardedPenalties   MatchPenalty[]   @relation(fields: [], references: [])
+
+  @@map("users")
+}
+
+enum UserRole {
+  ADMIN
+  ORGANIZER
+  INSTRUCTOR
+  COMPETITOR
+  PARENT
+  REFEREE
+  OPERATOR
+}
+
+// ====================
+// TOURNAMENT MANAGEMENT
+// ====================
+
+model Tournament {
+  id           Int              @id @default(autoincrement())
+  name         String
+  description  String?
+  startDate    DateTime         @map("start_date")
+  endDate      DateTime?        @map("end_date")
+  venue        String
+  address      String?
+  city         String?
+  country      String?
+  organizerId  Int              @map("organizer_id")
+  status       TournamentStatus @default(DRAFT)
+  logo         String?
+  maxParticipants Int?          @map("max_participants")
+  registrationFee Decimal?      @map("registration_fee")
+  registrationDeadline DateTime? @map("registration_deadline")
+  rules        String?
+  prizes       String?
+  isPublic     Boolean          @default(true) @map("is_public")
+  livestreamUrl String?         @map("livestream_url")
+  createdAt    DateTime         @default(now()) @map("created_at")
+  updatedAt    DateTime         @updatedAt @map("updated_at")
+
+  // Relations
+  organizer     User           @relation("TournamentOrganizer", fields: [organizerId], references: [id])
+  categories    Category[]
+  registrations Registration[]
+  notifications Notification[]
+  tournamentMatches TournamentMatch[]
+
+  @@map("tournaments")
+}
+
+enum TournamentStatus {
+  DRAFT
+  OPEN_REGISTRATION
+  REGISTRATION_CLOSED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+model Category {
+  id           Int      @id @default(autoincrement())
+  tournamentId Int      @map("tournament_id")
+  name         String
+  minAge       Int      @map("min_age")
+  maxAge       Int      @map("max_age")
+  minWeight    Decimal  @map("min_weight")
+  maxWeight    Decimal  @map("max_weight")
+  gender       Gender
+  style        FightingStyle
+  belt         String?  // Cinturón/grado requerido
+  maxParticipants Int?  @map("max_participants")
+  registrationFee Decimal? @map("registration_fee")
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  tournament   Tournament    @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  competitors  Competitor[]
+  phases       Phase[]
+  registrations Registration[]
+  tournamentMatches TournamentMatch[]
+
+  @@map("categories")
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  MIXED
+}
+
+enum FightingStyle {
+  KYORUGI    // Combate
+  POOMSAE    // Formas
+  BREAKING   // Rompimiento
+}
+
+// ====================
+// PHASE & BRACKET SYSTEM
+// ====================
+
+model Phase {
+  id         Int       @id @default(autoincrement())
+  categoryId Int       @map("category_id")
+  name       String
+  type       PhaseType
+  order      Int
+  status     PhaseStatus @default(PENDING)
+  startDate  DateTime?   @map("start_date")
+  endDate    DateTime?   @map("end_date")
+  createdAt  DateTime    @default(now()) @map("created_at")
+  updatedAt  DateTime    @updatedAt @map("updated_at")
+
+  // Relations
+  category Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  brackets Bracket[]
+
+  @@map("phases")
+}
+
+enum PhaseType {
+  ELIMINATION
+  ROUND_ROBIN
+  SWISS
+  PLAYOFF
+}
+
+enum PhaseStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+}
+
+model Bracket {
+  id       Int    @id @default(autoincrement())
+  phaseId  Int    @map("phase_id")
+  matchId  Int?   @map("match_id")
+  position Int
+  round    String
+  order    Int    @default(0)
+
+  // Relations
+  phase Phase @relation(fields: [phaseId], references: [id], onDelete: Cascade)
+  match Match? @relation(fields: [matchId], references: [id])
+
+  @@map("brackets")
+}
+
+// ====================
+// CLUB & COMPETITOR MANAGEMENT
+// ====================
+
+model Club {
+  id             Int      @id @default(autoincrement())
+  name           String
+  logo           String?
+  address        String?
+  city           String?
+  state          String?
+  country        String?
+  phoneNumber    String?  @map("phone_number")
+  email          String?
+  website        String?
+  representative String?
+  foundedYear    Int?     @map("founded_year")
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  competitors Competitor[]
+
+  @@map("clubs")
+}
+
+model Competitor {
+  id           Int      @id @default(autoincrement())
+  userId       Int?     @map("user_id") // Hacer opcional
+  clubId       Int      @map("club_id")
+  categoryId   Int      @map("category_id")
+  firstName    String   @map("first_name")
+  lastName     String   @map("last_name")
+  gender       Gender
+  birthDate    DateTime @map("birth_date")
+  weight       Decimal
+  height       Decimal?
+  belt         String   // Grado/cinturón
+  years_practice Int?   @map("years_practice")
+  bloodType    String?  @map("blood_type")
+  emergencyContact String? @map("emergency_contact")
+  emergencyPhone String? @map("emergency_phone")
+  medicalNotes String?  @map("medical_notes")
+  photoUrl     String?  @map("photo_url")
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  user        User?      @relation(fields: [userId], references: [id]) // Hacer opcional
+  club        Club       @relation(fields: [clubId], references: [id])
+  category    Category   @relation(fields: [categoryId], references: [id])
+  blueMatches Match[]    @relation("BlueCompetitor")
+  redMatches  Match[]    @relation("RedCompetitor")
+  registrations Registration[]
+  tournamentMatchesAsCompetitor1 TournamentMatch[] @relation("TournamentMatchCompetitor1")
+  tournamentMatchesAsCompetitor2 TournamentMatch[] @relation("TournamentMatchCompetitor2")
+  tournamentMatchWins TournamentMatch[] @relation("TournamentMatchWinner")
+
+  @@map("competitors")
+}
+
+// ====================
+// REGISTRATION SYSTEM
+// ====================
+
+model Registration {
+  id           Int                @id @default(autoincrement())
+  competitorId Int                @map("competitor_id")
+  tournamentId Int                @map("tournament_id")
+  categoryId   Int                @map("category_id")
+  status       RegistrationStatus @default(PENDING)
+  paymentStatus PaymentStatus     @default(PENDING) @map("payment_status")
+  amount       Decimal?
+  paymentMethod String?           @map("payment_method")
+  paymentDate  DateTime?          @map("payment_date")
+  notes        String?
+  createdAt    DateTime           @default(now()) @map("created_at")
+  updatedAt    DateTime           @updatedAt @map("updated_at")
+
+  // Relations
+  competitor Competitor @relation(fields: [competitorId], references: [id])
+  tournament Tournament @relation(fields: [tournamentId], references: [id])
+  category   Category   @relation(fields: [categoryId], references: [id])
+
+  @@unique([competitorId, tournamentId, categoryId])
+  @@map("registrations")
+}
+
+enum RegistrationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  REFUNDED
+  FAILED
+}
+
+// ====================
+// MATCH SYSTEM
+// ====================
+
+model Match {
+  id                Int         @id @default(autoincrement())
+  blueCompetitorId  Int         @map("blue_competitor_id")
+  redCompetitorId   Int         @map("red_competitor_id")
+  operatorUserId    Int         @map("operator_user_id")
+  roundDuration     Int         @map("round_duration") // seconds
+  numberOfRounds    Int         @map("number_of_rounds")
+  scoringMode       ScoringMode @map("scoring_mode")
+  deviceMode        String      @map("device_mode")
+  minPower          Int?        @map("min_power")
+  communicationEstablished Boolean @default(false) @map("communication_established")
+  startTime         DateTime?   @map("start_time")
+  endTime           DateTime?   @map("end_time")
+  status            MatchStatus @default(SCHEDULED)
+  currentRound      Int         @default(1) @map("current_round")
+  timeRemaining     Int         @default(0) @map("time_remaining")
+  lastHandshake     DateTime?   @map("last_handshake")
+  winnerColor       String?     @map("winner_color")
+  notes             String?
+  createdAt         DateTime    @default(now()) @map("created_at")
+  updatedAt         DateTime    @updatedAt @map("updated_at")
+
+  // Relations
+  blueCompetitor   Competitor        @relation("BlueCompetitor", fields: [blueCompetitorId], references: [id])
+  redCompetitor    Competitor        @relation("RedCompetitor", fields: [redCompetitorId], references: [id])
+  operator         User              @relation("MatchOperator", fields: [operatorUserId], references: [id])
+  roundResults     RoundResult[]
+  hardwareConnections HardwareConnection[]
+  brackets         Bracket[]
+  
+  // Judge Control System Relations
+  judgeButtonPresses JudgeButtonPress[]
+  judgeConsensus     JudgeConsensus[]
+  matchPenalties     MatchPenalty[]
+
+  @@map("matches")
+}
+
+enum ScoringMode {
+  ELECTRONIC
+  MANUAL
+  HYBRID
+}
+
+enum MatchStatus {
+  SCHEDULED
+  IN_PROGRESS
+  PAUSED
+  COMPLETED
+  CANCELLED
+}
+
+model RoundResult {
+  id              Int      @id @default(autoincrement())
+  matchId         Int      @map("match_id")
+  roundNumber     Int      @map("round_number")
+  bluePoints      Int      @default(0) @map("blue_points")
+  redPoints       Int      @default(0) @map("red_points")
+  bluePenalties   Int      @default(0) @map("blue_penalties")
+  redPenalties    Int      @default(0) @map("red_penalties")
+  blueHits        Int      @default(0) @map("blue_hits")
+  redHits         Int      @default(0) @map("red_hits")
+  roundWinner     String?  @map("round_winner") // "blue", "red", "tie"
+  startTime       DateTime @map("start_time")
+  endTime         DateTime? @map("end_time")
+  duration        Int?     // seconds
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  match Match @relation(fields: [matchId], references: [id], onDelete: Cascade)
+
+  @@map("round_results")
+}
+
+// ====================
+// HARDWARE COMMUNICATION
+// ====================
+
+model HardwareConnection {
+  id          Int      @id @default(autoincrement())
+  matchId     Int      @map("match_id")
+  protocolId  Int      @map("protocol_id")
+  power       Int
+  timestamp   DateTime @default(now())
+  processed   Boolean  @default(false)
+  isHandshake Boolean  @default(false) @map("is_handshake")
+  rawData     String?  @map("raw_data")
+
+  // Relations
+  match            Match             @relation(fields: [matchId], references: [id])
+  protocolIdentifier ProtocolIdentifier @relation(fields: [protocolId], references: [id])
+
+  @@map("hardware_connections")
+}
+
+model ProtocolIdentifier {
+  id                Int      @id @default(autoincrement())
+  dataIdentifier    Int      @unique @map("data_identifier")
+  judgeNumber       Int      @map("judge_number")
+  actionType        String   @map("action_type")
+  competitorColor   String   @map("competitor_color")
+  deviceType        String   @map("device_type")
+  isElectronic      Boolean  @map("is_electronic")
+  fixedPowerData    Int      @map("fixed_power_data")
+  pointsAwarded     Int      @map("points_awarded")
+  description       String?
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  hardwareConnections HardwareConnection[]
+
+  @@map("protocol_identifiers")
+}
+
+// ====================
+// NOTIFICATIONS SYSTEM
+// ====================
+
+model Notification {
+  id           Int                @id @default(autoincrement())
+  userId       Int                @map("user_id")
+  tournamentId Int?               @map("tournament_id")
+  type         NotificationType
+  title        String
+  message      String
+  isRead       Boolean            @default(false) @map("is_read")
+  priority     NotificationPriority @default(NORMAL)
+  scheduledFor DateTime?          @map("scheduled_for")
+  sentAt       DateTime?          @map("sent_at")
+  createdAt    DateTime           @default(now()) @map("created_at")
+  updatedAt    DateTime           @updatedAt @map("updated_at")
+
+  // Relations
+  user       User        @relation(fields: [userId], references: [id])
+  tournament Tournament? @relation(fields: [tournamentId], references: [id])
+
+  @@map("notifications")
+}
+
+enum NotificationType {
+  REGISTRATION_CONFIRMATION
+  PAYMENT_CONFIRMATION
+  SCHEDULE_UPDATE
+  MATCH_REMINDER
+  RESULT_NOTIFICATION
+  TOURNAMENT_UPDATE
+  SYSTEM_ANNOUNCEMENT
+}
+
+enum NotificationPriority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+}
+
+// ====================
+// MEDIA & STREAMING
+// ====================
+
+model MediaFile {
+  id          Int       @id @default(autoincrement())
+  filename    String
+  originalName String   @map("original_name")
+  mimeType    String    @map("mime_type")
+  size        Int
+  path        String
+  url         String?
+  type        MediaType
+  entityType  String?   @map("entity_type") // "tournament", "match", "competitor"
+  entityId    Int?      @map("entity_id")
+  uploadedBy  Int?      @map("uploaded_by")
+  isPublic    Boolean   @default(false) @map("is_public")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  @@map("media_files")
+}
+
+enum MediaType {
+  IMAGE
+  VIDEO
+  DOCUMENT
+  AUDIO
+}
+
+// ====================
+// STREAMING & LIVE EVENTS
+// ====================
+
+model LiveStream {
+  id           Int              @id @default(autoincrement())
+  tournamentId Int              @map("tournament_id")
+  title        String
+  description  String?
+  streamKey    String           @map("stream_key")
+  streamUrl    String           @map("stream_url")
+  status       StreamStatus     @default(INACTIVE)
+  viewerCount  Int              @default(0) @map("viewer_count")
+  startTime    DateTime?        @map("start_time")
+  endTime      DateTime?        @map("end_time")
+  isPublic     Boolean          @default(true) @map("is_public")
+  chatEnabled  Boolean          @default(true) @map("chat_enabled")
+  createdAt    DateTime         @default(now()) @map("created_at")
+  updatedAt    DateTime         @updatedAt @map("updated_at")
+
+  @@map("live_streams")
+}
+
+enum StreamStatus {
+  INACTIVE
+  STARTING
+  LIVE
+  PAUSED
+  ENDED
+  ERROR
+}
+
+// ====================
+// JUDGES MANAGEMENT
+// ====================
+
+model Judge {
+  id            Int      @id @default(autoincrement())
+  name          String
+  level         String   // Nacional, Internacional, Regional
+  certification String   // A1, A2, B1, etc.
+  experience    Int      @default(0) // Años de experiencia
+  specialization String  @default("Taekwondo") // Nueva propiedad
+  contactInfo   Json?    @map("contact_info") // Email, teléfono, etc.
+  isActive      Boolean  @default(true) @map("is_active")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  @@map("judges")
+}
+
+model JudgeConfiguration {
+  id                Int      @id @default(autoincrement())
+  
+  // Nombres de los jueces
+  judge1Name        String   @map("judge1_name")
+  judge2Name        String   @map("judge2_name")
+  judge3Name        String   @map("judge3_name")
+  
+  // IDs de los jueces
+  judge1Id          Int      @map("judge1_id")
+  judge2Id          Int      @map("judge2_id")
+  judge3Id          Int      @map("judge3_id")
+  
+  // Posiciones de los jueces
+  judge1Position    String   @map("judge1_position")
+  judge2Position    String   @map("judge2_position")
+  judge3Position    String   @map("judge3_position")
+  
+  // Rangos de control para cada juez
+  judge1ControlMin  Int      @map("judge1_control_min")
+  judge1ControlMax  Int      @map("judge1_control_max")
+  judge2ControlMin  Int      @map("judge2_control_min")
+  judge2ControlMax  Int      @map("judge2_control_max")
+  judge3ControlMin  Int      @map("judge3_control_min")
+  judge3ControlMax  Int      @map("judge3_control_max")
+  
+  // Configuración de sistema
+  scoringMode       String   @default("ELECTRONIC") @map("scoring_mode")
+  competitionLevel  String   @default("REGIONAL") @map("competition_level")
+  
+  // Configuración general
+  tournament        String   @default("Sin especificar")
+  category          String   @default("Sin especificar")
+  
+  isActive          Boolean  @default(true) @map("is_active")
+  configuredAt      DateTime @default(now()) @map("configured_at")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  @@map("judge_configurations")
+}
+
+// ====================
+// SYSTEM CONFIGURATION
+// ====================
+
+model SystemConfig {
+  id          Int      @id @default(autoincrement())
+  key         String   @unique
+  value       String
+  description String?
+  category    String?
+  isPublic    Boolean  @default(false) @map("is_public")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@map("system_config")
+}
+
+// ====================
+// AUDIT LOG
+// ====================
+
+model AuditLog {
+  id          Int      @id @default(autoincrement())
+  userId      Int?     @map("user_id")
+  action      String
+  entityType  String   @map("entity_type")
+  entityId    Int      @map("entity_id")
+  oldValues   Json?    @map("old_values")
+  newValues   Json?    @map("new_values")
+  ipAddress   String?  @map("ip_address")
+  userAgent   String?  @map("user_agent")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@map("audit_logs")
+}
+
+// ====================
+// SYSTEM CONFIGURATION
+// ====================
+
+model SystemConfiguration {
+  id          Int                     @id @default(autoincrement())
+  key         String                  @unique
+  value       String
+  type        ConfigurationType       @default(STRING)
+  category    String?
+  description String?
+  isPublic    Boolean                 @default(false) @map("is_public")
+  createdAt   DateTime                @default(now()) @map("created_at")
+  updatedAt   DateTime                @updatedAt @map("updated_at")
+
+  @@map("system_configuration")
+}
+
+enum ConfigurationType {
+  STRING
+  INTEGER
+  BOOLEAN
+  JSON
+}
+
+// ====================
+// JUDGE CONTROL SYSTEM (WT Rules)
+// ====================
+
+model JudgeButtonPress {
+  id         Int                @id @default(autoincrement())
+  matchId    Int                @map("match_id")
+  judgeId    Int                @map("judge_id") // 1, 2, or 3
+  competitor CompetitorColor    // BLUE or RED
+  technique  TechniquType       
+  points     Int                // Points value for this technique
+  timestamp  DateTime           @default(now())
+  hexValue   String?            @map("hex_value") // Original hex value from hardware
+  isValid    Boolean            @default(false)   @map("is_valid") // Whether this contributed to a valid score
+  consensusId Int?              @map("consensus_id") // Links to the consensus that validated this
+  
+  // Relations
+  match      Match              @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  consensus  JudgeConsensus?    @relation(fields: [consensusId], references: [id])
+  
+  @@map("judge_button_presses")
+}
+
+model JudgeConsensus {
+  id              Int                @id @default(autoincrement())
+  matchId         Int                @map("match_id")
+  competitor      CompetitorColor    
+  technique       TechniquType       
+  points          Int                // Final points awarded
+  judgeCount      Int                @map("judge_count") // Number of judges who agreed (2 or 3)
+  timestamp       DateTime           @default(now()) // Timestamp of first button press in consensus
+  timeWindowMs    Int                @default(1000) @map("time_window_ms") // Time window used for validation
+  isAwarded       Boolean            @default(true) @map("is_awarded") // Whether points were actually awarded
+  isAnnulled      Boolean            @default(false) @map("is_annulled") // Whether this was annulled by referee
+  annulledBy      Int?               @map("annulled_by") // User ID who annulled
+  annulledAt      DateTime?          @map("annulled_at")
+  
+  // Relations
+  match           Match              @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  buttonPresses   JudgeButtonPress[]
+  annulledByUser  User?              @relation(fields: [annulledBy], references: [id])
+  
+  @@map("judge_consensus")
+}
+
+model MatchPenalty {
+  id          Int              @id @default(autoincrement())
+  matchId     Int              @map("match_id")
+  competitor  CompetitorColor  
+  reason      String           // Description of the penalty
+  pointsAwarded Int            @default(1) @map("points_awarded") // Points given to opponent (usually 1)
+  timestamp   DateTime         @default(now())
+  awardedBy   Int              @map("awarded_by") // Referee who awarded the penalty
+  isActive    Boolean          @default(true) @map("is_active") // Whether this penalty is still active
+  
+  // Relations
+  match       Match            @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  referee     User             @relation(fields: [awardedBy], references: [id])
+  
+  @@map("match_penalties")
+}
+
+model HardwareMapping {
+  id          Int             @id @default(autoincrement())
+  hexValue    String          @unique @map("hex_value") // e.g., "0x11"
+  judgeId     Int             @map("judge_id") // 1, 2, or 3
+  competitor  CompetitorColor 
+  technique   TechniquType    
+  points      Int             // Points value for this mapping
+  description String?         // Human readable description
+  isActive    Boolean         @default(true) @map("is_active")
+  createdAt   DateTime        @default(now()) @map("created_at")
+  updatedAt   DateTime        @updatedAt @map("updated_at")
+  
+  @@map("hardware_mapping")
+}
+
+enum CompetitorColor {
+  BLUE
+  RED
+}
+
+enum TechniquType {
+  PUNCH_BODY    // Puñetazo al cuerpo - 1 punto
+  KICK_BODY     // Patada al peto - 2 puntos  
+  KICK_HEAD     // Patada a la cabeza - 3 puntos
+  KICK_BODY_TURN // Patada giratoria al cuerpo - 4 puntos
+  KICK_HEAD_TURN // Patada giratoria a la cabeza - 5 puntos
+}
+
+// ====================
+// TOURNAMENT MATCHES
+// ====================
+
+model TournamentMatch {
+  id             Int      @id @default(autoincrement())
+  tournamentId   Int      @map("tournament_id")
+  categoryId     Int      @map("category_id")
+  competitor1Id  Int?     @map("competitor1_id")
+  competitor2Id  Int?     @map("competitor2_id")
+  winnerId       Int?     @map("winner_id")
+  round          Int      // Round number (1=final, 2=semifinal, 4=quarterfinal, etc.)
+  matchNumber    Int      @map("match_number") // Match number within the round
+  score1         Int?     @default(0)
+  score2         Int?     @default(0)
+  status         TournamentMatchStatus @default(SCHEDULED)
+  scheduledDate  DateTime? @map("scheduled_date")
+  startedAt      DateTime? @map("started_at")
+  completedAt    DateTime? @map("completed_at")
+  notes          String?
+  matchData      Json?    @map("match_data") // Store detailed match data (rounds, penalties, etc.)
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  tournament    Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  category      Category   @relation(fields: [categoryId], references: [id])
+  competitor1   Competitor? @relation("TournamentMatchCompetitor1", fields: [competitor1Id], references: [id])
+  competitor2   Competitor? @relation("TournamentMatchCompetitor2", fields: [competitor2Id], references: [id])
+  winner        Competitor? @relation("TournamentMatchWinner", fields: [winnerId], references: [id])
+
+  @@map("tournament_matches")
+  @@index([tournamentId])
+  @@index([categoryId])
+  @@index([round, matchNumber])
+}
+
+enum TournamentMatchStatus {
+  SCHEDULED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
